@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:45
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-10-20 11:08:54
+ * @LastEditTime : 2025-10-22 13:51:05
  * @Description  : 
  */
 #include <fcntl.h>
@@ -30,11 +30,16 @@
     | Msg Type(1 Byte)        | Msg Code(1 Byte) | Msg Length(2 Byte) | Response Body(251 Byte Max) | Checksum(1 Byte) |
 */
 
+#define MAIN_VERSION    0
+#define SUB_VERSION     1
+#define FIX_VERSION     0
+
 #define SYS_COM "/dev/ttyS3"
 #define OPTION_TEST 55
 #define OPTION_READ_EVENT   90
 #define OPTION_AUTO_TEST    91
 #define OPTION_REFRESH_CARD 92
+#define OPTION_VERSION      98
 #define OPTION_EXTI 99
 
 #define CARD_MAIN 0x20
@@ -62,6 +67,7 @@ static void auto_test_handler(void);
 static void read_event_handler(void);
 static void event_data_handler(const uint8_t *data, size_t len);
 static void print_card_sensor_handler(uint8_t addr);
+static void version_handler(void);
 static void sig_handler(int sig);
 static void get_card_list(void);
 static void card_list_data_handler(const uint8_t *data, size_t len);
@@ -116,6 +122,9 @@ int main(int argc, char* arg[])
                         cmd_running_flag = 1;
                         get_card_list();
                         break;
+                    case OPTION_VERSION:
+                        version_handler();
+                        break;
                     case OPTION_EXTI:
                         exit_handler();
                         break;
@@ -147,6 +156,7 @@ static void print_menu(void)
     printf("%d. Read System Event\n", OPTION_READ_EVENT);
     printf("%d. Auto Test Transmit\n", OPTION_AUTO_TEST);
     printf("%d. Refresh Card List\n", OPTION_REFRESH_CARD);
+    printf("%d. Version Info\n", OPTION_VERSION);
     printf("%d. Exti\n", OPTION_EXTI);
 }
 
@@ -322,6 +332,12 @@ static void event_data_handler(const uint8_t *data, size_t len)
         printf("\n");
         p += sizeof(BmcEvent_t);
     }
+}
+
+static void version_handler(void)
+{
+    printf("Version %d.%d.%d\n", MAIN_VERSION, SUB_VERSION, FIX_VERSION);
+    printf("StoneBeast, Build in %s %s\n", __DATE__, __TIME__);
 }
 
 static uint8_t get_card_name(uint8_t addr, char *const name)
