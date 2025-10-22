@@ -1,0 +1,431 @@
+/*** 
+ * @Author       : stoneBeast
+ * @Date         : 2025-09-17 16:13:45
+ * @Encoding     : UTF-8
+ * @LastEditors  : stoneBeast
+ * @LastEditTime : 2025-10-20 11:08:54
+ * @Description  : 
+ */
+#include <fcntl.h>
+#include <signal.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <time.h>
+
+#include "ipmi.h"
+#include "com.h"
+
+/*
+    System Interface Request Packeg
+    |Packeg Length 32 Bytes
+    | Msg Type(1 Byte)        | Msg Code(1 Byte) | Msg Length(2 Byte) | Request Body(27 Byte Max)   | Checksum(1 Byte) |
+
+    System Interface Responst Packeg
+    | Packeg Length 256 Bytes |                  |                    |                             |                  |
+    | Msg Type(1 Byte)        | Msg Code(1 Byte) | Msg Length(2 Byte) | Response Body(251 Byte Max) | Checksum(1 Byte) |
+*/
+
+#define SYS_COM "/dev/ttyS3"
+#define OPTION_TEST 55
+#define OPTION_READ_EVENT   90
+#define OPTION_AUTO_TEST    91
+#define OPTION_REFRESH_CARD 92
+#define OPTION_EXTI 99
+
+#define CARD_MAIN 0x20
+#define CARD_COM 0x84
+#define CARD_AD 0x88
+
+#define UNIT_SYMBOL(unit_code)                                                 \
+  ((BMC_SENSOR_C == unit_code) ? 'C'                                           \
+                               : ((BMC_SENSOR_V == unit_code) ? 'V' : 'A'))
+
+static serial_manager_handle serial_manager;
+static volatile uint8_t cmd_running_flag = 0;
+static uint8_t g_card_list[CARD_MAX_COUNT] = {0};
+static uint8_t g_card_count = 0;
+static char time_buf[80] = {0};
+static struct tm* tm_info;
+
+static double my_pow(double base, int exponent);
+static void refresh_time(void);
+static int get_input(int base);
+static void print_menu(void);
+static void exit_handler(void);
+static void test_tx_handler(void);
+static void auto_test_handler(void);
+static void read_event_handler(void);
+static void event_data_handler(const uint8_t *data, size_t len);
+static void print_card_sensor_handler(uint8_t addr);
+static void sig_handler(int sig);
+static void get_card_list(void);
+static void card_list_data_handler(const uint8_t *data, size_t len);
+static double data_conversion(uint8_t is_sig, uint16_t raw_data, short M, short K2);
+static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len);
+static uint8_t get_card_name(uint8_t addr, char *const name);
+static IPMI_STATUS ipmi_sys_request(uint8_t code, uint32_t data_len,
+                                    const uint8_t *data, void * user_data);
+int main(int argc, char* arg[])
+{
+    int option = 0;
+
+    serial_manager = init_sysInterface_com();
+    if (serial_manager == NULL) {
+        fprintf(stderr, "serial manager init failed\n");
+    }
+
+    signal(SIGINT, sig_handler);
+
+    printf("hello\n");
+    printf("========IPMI Tool========\n\n");
+
+    cmd_running_flag = 1;
+    get_card_list();
+
+    while (OPTION_EXTI != option) {
+        if (cmd_running_flag == 0) {
+            print_menu();
+            
+            printf("Input Your Option: \n");
+            option = get_input(10);
+            
+            printf("Your option: %d\n", option);
+            
+            if (option > 0 && option <= g_card_count) {
+                print_card_sensor_handler(g_card_list[option-1]);
+            } else {
+                switch (option) {
+                    case OPTION_TEST:
+                        cmd_running_flag = 1;
+                        test_tx_handler();
+                        break;
+                    case OPTION_READ_EVENT:
+                        cmd_running_flag = 1;
+                        DEBUG_PRINTF("Get Event\n");
+                        read_event_handler();
+                        break;
+                    case OPTION_AUTO_TEST:
+                        auto_test_handler();
+                        break;
+                    case OPTION_REFRESH_CARD:
+                        cmd_running_flag = 1;
+                        get_card_list();
+                        break;
+                    case OPTION_EXTI:
+                        exit_handler();
+                        break;
+                }
+                printf("\n");
+
+            }
+
+        }
+    }
+
+    return 0;
+}
+
+static void print_menu(void)
+{
+    uint8_t i = 0;
+    char card_name[32] = {0};
+    uint8_t name_len = 0;
+
+    if (g_card_count) {
+        for (i = 0; i< g_card_count; i++) {
+            name_len = get_card_name(g_card_list[i], card_name);
+            if (name_len)
+                printf("%d. %s Sensor Info\n", i+1, card_name);
+        }
+    }
+    printf("%d. Test Transmit\n", OPTION_TEST);
+    printf("%d. Read System Event\n", OPTION_READ_EVENT);
+    printf("%d. Auto Test Transmit\n", OPTION_AUTO_TEST);
+    printf("%d. Refresh Card List\n", OPTION_REFRESH_CARD);
+    printf("%d. Exti\n", OPTION_EXTI);
+}
+
+// 响应回调函数示例
+void response_callback(const uint8_t *data, size_t len, int timeout,
+                       void *user_data) 
+{
+    uint16_t msg_len = 0;
+    uint8_t i = 0;
+
+    if (timeout) {
+        printf("Request timed out\n");
+    } else {
+        memcpy(&msg_len, &(data[SYS_MSG_DATA_LEN_OFFSET]), SYS_MSG_DATA_LEN_LEN);
+        switch (data[SYS_MSG_CODE_OFFSET]) {
+            case SYS_CMD_DEVICE_LIST:
+                DEBUG_PRINTF("Get Device List\n");
+                card_list_data_handler(&(data[SYS_MSG_DATA_OFFSET]), msg_len);
+                break;
+            case SYS_CMD_GET_EVENT:
+                DEBUG_PRINTF("Get Event\n");
+                event_data_handler(&(data[SYS_MSG_DATA_OFFSET]), msg_len);
+                break;
+            case SYS_CMD_DEVICE_SENSOR:
+                DEBUG_PRINTF("Get Sensor Info\n");
+                sensor_data_handler(*((uint8_t*)user_data), &(data[SYS_MSG_DATA_OFFSET]), msg_len);
+                free(user_data);
+                break;
+            default:
+                DEBUG_PRINTF("Unkonw CMD\n");
+                break;
+
+        }
+        printf("Received response, length: %zu\n", len);
+        for (i = 0; i < 0xF; i++)
+        {
+            DEBUG_PRINTF(" %#02x ", data[SYS_MSG_DATA_OFFSET+i]);
+        }
+        printf("\n");
+    }
+
+    cmd_running_flag = 0;
+}
+
+static void test_tx_handler(void)
+{
+    uint8_t test_data = 0x20;
+    //TODO: 再包装一层请求，调用发送函数
+    ipmi_sys_request(0x02, 0x01, &test_data, NULL);
+}
+
+static void auto_test_handler(void)
+{
+    uint8_t i = 0;
+
+    while(1) {
+        for (i = 0; i < g_card_count; i++)
+        {
+            print_card_sensor_handler(g_card_list[i]);
+            sleep(2);
+        }
+    }
+}
+
+static void exit_handler(void)
+{
+    printf("Exit\n");
+    sysInterface_com_close(serial_manager);
+}
+
+static void get_card_list(void)
+{
+    ipmi_sys_request(SYS_CMD_DEVICE_LIST, 0, NULL, NULL);
+}
+
+static void card_list_data_handler(const uint8_t *data, size_t len)
+{
+    uint8_t i = 0;
+
+    if (data == NULL || len == 0)
+        return;
+
+    g_card_count = data[0];
+
+    DEBUG_PRINTF("data len: %lu\n", len);
+    DEBUG_PRINTF("card count: %d\n", g_card_count);
+
+    for (i = 0; (i < g_card_count)&&(i<CARD_MAX_COUNT); i++)
+    {
+        g_card_list[i] = data[1+i];
+        DEBUG_PRINTF(" %#02x ", g_card_list[i]);
+    }
+}
+
+static void print_card_sensor_handler(uint8_t addr)
+{
+    char temp_card_name[32] = {0};
+    uint8_t *t_addr = NULL;
+    
+    cmd_running_flag = 1;
+
+    t_addr = malloc(sizeof(uint8_t));
+    
+    *t_addr = addr;
+    get_card_name(addr, temp_card_name);
+    DEBUG_PRINTF("Print %s Sensor Info\n", temp_card_name);
+
+    ipmi_sys_request(SYS_CMD_DEVICE_SENSOR, 1, &addr, t_addr);
+}
+
+static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len)
+{
+    static char temp_print_buf[128] = {0};
+    static char temp_name[32] = {0};
+    uint16_t p = 0;
+    uint16_t i = 0;
+    uint8_t sensor_count = 0;
+      BmcSensor_t sensor_enty;
+    
+    get_card_name(addr, temp_name);
+    refresh_time();
+
+    sensor_count = data[0];
+    sprintf(temp_print_buf, "\n%s | %d Sensors | %s\n", temp_name, sensor_count, time_buf);
+    printf("%s", temp_print_buf);
+    memset(temp_print_buf, 0, 128);
+
+    p += 1;
+    for (i = 0; i < sensor_count; i++) {
+        memcpy(&sensor_enty, &(data[p]), sizeof(BmcSensor_t));
+        p += sizeof(BmcSensor_t);
+        memset(temp_name, 0, 16);
+        strncpy(temp_name,(char*)(&(data[p])) , sensor_enty.name_len);
+        p += sensor_enty.name_len;
+
+        sprintf(temp_print_buf, "%d\t%s\t%lf %c\n", sensor_enty.sensor_id, temp_name, data_conversion(sensor_enty.is_data_signed, sensor_enty.formula_rawData, sensor_enty.formula_M, sensor_enty.formula_K),
+            UNIT_SYMBOL(sensor_enty.unit_code));
+        printf("%s", temp_print_buf);
+        memset(temp_print_buf, 0, 128);
+    }
+    printf("\n");
+}
+
+static void read_event_handler(void)
+{
+    ipmi_sys_request(SYS_CMD_GET_EVENT, 0, NULL, NULL);
+}
+
+static void event_data_handler(const uint8_t *data, size_t len)
+{
+    BmcEvent_t event_ety;
+    uint16_t event_count = 0;
+    uint16_t p = 0;
+    uint16_t i = 0;
+    char temp_name[32] = {0};
+
+    event_count = data[0];
+    DEBUG_PRINTF("event item size: %zu\r\n", sizeof(BmcEvent_t));
+
+    printf("event count: %d\n", event_count);
+    p = 1;
+    for (i = 0; i < event_count; i++) {
+        memcpy(&event_ety, &(data[p]), sizeof(BmcEvent_t));
+        printf("Sendor Name: %s\n", event_ety.sensor_name);
+
+        printf(
+            "addr: %#02x, Sensor.%02d, %s\nMin: %.3lf, read: %.3lf, MAX: %.3lf, Unit: %c\n\n",
+            event_ety.ipmc_addr, event_ety.sensor_no, event_ety.sensor_name,
+            data_conversion(event_ety.is_signed, event_ety.lower_threshold, event_ety.argM, event_ety.argK),
+            data_conversion(event_ety.is_signed, event_ety.read_data, event_ety.argM, event_ety.argK),
+            data_conversion(event_ety.is_signed, event_ety.higher_threshold, event_ety.argM, event_ety.argK),
+            UNIT_SYMBOL(event_ety.unit_code));
+        printf("\n");
+        p += sizeof(BmcEvent_t);
+    }
+}
+
+static uint8_t get_card_name(uint8_t addr, char *const name)
+{
+    uint8_t name_len = 0;
+
+    if (name == NULL)
+        return 0;
+
+    switch (addr) {
+        case CARD_MAIN:
+            strcpy(name, "CPU");
+            name_len = strlen("CPU");
+            break;
+        case CARD_AD:
+            strcpy(name, "AD_DA");
+            name_len = strlen("AD_DA");
+            break;
+        case CARD_COM:
+            strcpy(name, "COM");
+            name_len = strlen("COM");
+            break;
+        default:
+            name_len = 0;
+            break;
+    }
+
+    return name_len;
+}
+
+static IPMI_STATUS ipmi_sys_request(uint8_t code, uint32_t data_len,
+                                    const uint8_t *data, void * user_data) 
+{
+    uint8_t check = 0;
+
+    uint8_t send_buf[SYS_PKG_REQ_MSG_LENGTH] = {0};
+    send_buf[SYS_MSG_TYPE_OFFSET] = SYS_MSG_TYPE_REQ;
+    send_buf[SYS_MSG_CODE_OFFSET] = code;
+    memcpy(&(send_buf[SYS_MSG_DATA_LEN_OFFSET]), &data_len,
+           SYS_MSG_DATA_LEN_LEN);
+    memcpy(&(send_buf[SYS_MSG_DATA_OFFSET]), data, data_len);
+
+    serial_manager_send_request(serial_manager, send_buf,
+                                SYS_PKG_REQ_MSG_LENGTH, response_callback, user_data,
+                                5000);
+
+    return IPMI_OK;
+}
+
+static int get_input(int base)
+{
+    int c;
+    int count = 0;
+    char input[16] = {0};
+
+    // 逐字符读取直到回车
+    while ((c = getchar()) != '\n' && c != EOF) {
+        if (count == 15)
+            break;
+
+        input[count++] = (char)c;
+    }
+
+    return strtol(input, NULL, base);
+}
+
+static void sig_handler(int sig) 
+{
+    exit_handler();
+    exit(0);
+}
+
+static void refresh_time(void)
+{
+    time_t t = time(NULL);
+    tm_info = localtime(&t);
+    strftime(time_buf, sizeof(time_buf), "%Y-%m-%d %H:%M:%S", tm_info);
+}
+
+static double data_conversion(uint8_t is_sig, uint16_t raw_data, short M, short K2)
+{
+  /* sensor_enty.formula_rawData * sensor_enty.formula_M *
+               my_pow(10, sensor_enty.formula_K) */
+  double ret = 0;
+  if (is_sig == 1) {
+    ret = ((short)raw_data) * M *my_pow(10, K2);
+  } else {
+    ret = (((uint32_t)raw_data) * ((int)M) * my_pow(10, K2));
+  }
+
+  return ret;
+}
+
+static double my_pow(double base, int exponent) {
+    if (exponent == 0) return 1.0;  // 任何数的0次幂等于1
+    
+    // 处理负指数
+    int abs_exponent = exponent;
+    if (exponent < 0) abs_exponent = -exponent;
+    
+    double result = 1.0;
+    for (int i = 0; i < abs_exponent; i++) {
+        result *= base;
+    }
+    
+    return (exponent < 0) ? 1.0 / result : result;
+}
