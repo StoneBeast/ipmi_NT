@@ -3,11 +3,12 @@
  * @Date         : 2025-09-17 16:13:45
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-10-22 13:51:05
+ * @LastEditTime : 2025-10-23 13:54:23
  * @Description  : 
  */
 #include <fcntl.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -68,6 +69,7 @@ static void read_event_handler(void);
 static void event_data_handler(const uint8_t *data, size_t len);
 static void print_card_sensor_handler(uint8_t addr);
 static void version_handler(void);
+static void version_info_data_handler(const uint8_t *data, size_t len);
 static void sig_handler(int sig);
 static void get_card_list(void);
 static void card_list_data_handler(const uint8_t *data, size_t len);
@@ -123,6 +125,7 @@ int main(int argc, char* arg[])
                         get_card_list();
                         break;
                     case OPTION_VERSION:
+                        cmd_running_flag = 1;
                         version_handler();
                         break;
                     case OPTION_EXTI:
@@ -185,8 +188,12 @@ void response_callback(const uint8_t *data, size_t len, int timeout,
                 sensor_data_handler(*((uint8_t*)user_data), &(data[SYS_MSG_DATA_OFFSET]), msg_len);
                 free(user_data);
                 break;
+            case SYS_CMD_MCU_VERSION:
+                DEBUG_PRINTF("BMC/IPMC Version Info\n");
+                version_info_data_handler(&(data[SYS_MSG_DATA_OFFSET]), msg_len);
+                break;
             default:
-                DEBUG_PRINTF("Unkonw CMD\n");
+                DEBUG_PRINTF("Unkonw CMD: %#02x\n", data[SYS_MSG_DATA_OFFSET]);
                 break;
 
         }
@@ -336,8 +343,30 @@ static void event_data_handler(const uint8_t *data, size_t len)
 
 static void version_handler(void)
 {
+    uint8_t s_card_count = g_card_count;
+    uint8_t target_card_addr = 0;
+    bool is_response = false;
+
     printf("Version %d.%d.%d\n", MAIN_VERSION, SUB_VERSION, FIX_VERSION);
-    printf("StoneBeast, Build in %s %s\n", __DATE__, __TIME__);
+    printf("StoneBeast, Built on %s %s\n", __DATE__, __TIME__);
+    printf("date size: %zu\n", strlen(__DATE__)+strlen(__TIME__));
+
+    while (s_card_count != 0) {
+        target_card_addr = g_card_list[g_card_count-1];
+        ipmi_sys_request(SYS_CMD_MCU_VERSION, 1, &target_card_addr, &is_response);
+        s_card_count--;
+    }
+
+}
+
+static void version_info_data_handler(const uint8_t *data, size_t len)
+{
+    /* 
+        |ver info str len(2Byte)|ver info str(nByte)|
+    */
+    uint8_t mcu_count = 0;
+    mcu_count = data[0];
+    printf("%s\n", (char*)(data));
 }
 
 static uint8_t get_card_name(uint8_t addr, char *const name)

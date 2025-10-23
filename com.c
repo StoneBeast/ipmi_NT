@@ -541,7 +541,8 @@ static void handle_timeout_check(serial_manager_t *manager) {
 
       // 超时，执行回调
       if (current->callback) {
-        current->callback(NULL, 0, 1, current->user_data); // timeout=1
+        current->callback(current->request_data, current->request_len, 1, current->user_data); // timeout=1
+        DEBUG_PRINTF("timeout callback: req_len: %zu\n", current->request_len);
       }
 
       // 从列表中移除

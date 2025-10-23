@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:49
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-10-17 19:39:07
+ * @LastEditTime : 2025-10-22 15:06:38
  * @Description  : 
  */
 
@@ -45,6 +45,7 @@
 #define SYS_MSG_TYPE_RES 0x02
 #define SYS_CMD_DEVICE_LIST 0x01
 #define SYS_CMD_DEVICE_SENSOR 0x02
+#define SYS_CMD_MCU_VERSION   0xA1
 #define SYS_CMD_GET_EVENT 0x81
 
 /* BMC传感器单位码 */
