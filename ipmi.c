@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:45
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-12-19 16:35:02
+ * @LastEditTime : 2025-12-19 18:28:40
  * @Description  : 
  */
 #include <fcntl.h>
@@ -20,6 +20,10 @@
 
 #include "ipmi.h"
 #include "com.h"
+
+#if USE_TEMP_DRV
+    #include "tempDrv.h"
+#endif
 
 /*
     System Interface Request Packeg
@@ -304,6 +308,11 @@ static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len)
         printf("%s", temp_print_buf);
         memset(temp_print_buf, 0, 128);
     }
+#if USE_TEMP_DRV
+    if (addr == CARD_MAIN) {
+        printf("CPU Temperature: %llu C\n", get_cpu_temp());
+    }
+#endif
     printf("\n");
 }
 

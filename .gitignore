@@ -1,4 +1,6 @@
+*.o
 /*
+!lib/
 !.gitignore
 !*.c
 !*.h
