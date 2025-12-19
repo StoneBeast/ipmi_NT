@@ -3,7 +3,7 @@
  * @Date         : 2025-10-13 15:07:04
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-10-14 15:53:00
+ * @LastEditTime : 2025-12-19 16:40:48
  * @Description  : 
  */
 
@@ -11,12 +11,13 @@
 #define __COM_H
 
 #include <stdatomic.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define COM_NAME    "/dev/ttyUSB0"
-#define COM_NAME_BAK    "/dev/ttyUSB1"
+#ifndef COM_NAME
+    #error "COM_NAME must be defined via Makefile"
+#endif
+
 #define COM_BAUDRATE    115200
 
 // 协议常量定义
@@ -24,7 +25,17 @@
 #define MAX_PACKET_SIZE 1024
 #define HEADER_MAGIC 0xAA5555AA
 
+/* 如果 Makefile 没传，就默认关闭 */
+#ifndef DEBUG_ENABLE
+#define DEBUG_ENABLE 0
+#endif
+
+#if DEBUG_ENABLE
+#include <stdio.h>
 #define DEBUG_PRINTF(...) printf(__VA_ARGS__)
+#else
+#define DEBUG_PRINTF(...)
+#endif
 
 typedef void* serial_manager_handle;
 

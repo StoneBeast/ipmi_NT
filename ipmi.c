@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:45
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-10-23 13:54:23
+ * @LastEditTime : 2025-12-19 16:35:02
  * @Description  : 
  */
 #include <fcntl.h>
@@ -197,12 +197,12 @@ void response_callback(const uint8_t *data, size_t len, int timeout,
                 break;
 
         }
-        printf("Received response, length: %zu\n", len);
+        DEBUG_PRINTF("Received response, length: %zu\n", len);
         for (i = 0; i < 0xF; i++)
         {
             DEBUG_PRINTF(" %#02x ", data[SYS_MSG_DATA_OFFSET+i]);
         }
-        printf("\n");
+        DEBUG_PRINTF("\n");
     }
 
     cmd_running_flag = 0;
@@ -318,7 +318,6 @@ static void event_data_handler(const uint8_t *data, size_t len)
     uint16_t event_count = 0;
     uint16_t p = 0;
     uint16_t i = 0;
-    char temp_name[32] = {0};
 
     event_count = data[0];
     DEBUG_PRINTF("event item size: %zu\r\n", sizeof(BmcEvent_t));
@@ -364,8 +363,9 @@ static void version_info_data_handler(const uint8_t *data, size_t len)
     /* 
         |ver info str len(2Byte)|ver info str(nByte)|
     */
-    uint8_t mcu_count = 0;
-    mcu_count = data[0];
+    // uint8_t mcu_count = 0;
+    // mcu_count = data[0];
+    
     printf("%s\n", (char*)(data));
 }
 
@@ -400,8 +400,6 @@ static uint8_t get_card_name(uint8_t addr, char *const name)
 static IPMI_STATUS ipmi_sys_request(uint8_t code, uint32_t data_len,
                                     const uint8_t *data, void * user_data) 
 {
-    uint8_t check = 0;
-
     uint8_t send_buf[SYS_PKG_REQ_MSG_LENGTH] = {0};
     send_buf[SYS_MSG_TYPE_OFFSET] = SYS_MSG_TYPE_REQ;
     send_buf[SYS_MSG_CODE_OFFSET] = code;

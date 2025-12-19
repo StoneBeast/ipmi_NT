@@ -1,12 +1,13 @@
-/***
+/*** 
  * @Author       : stoneBeast
- * @Date         : 2025-10-10 17:31:20
+ * @Date         : 2025-10-13 15:07:02
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-10-10 17:52:45
- * @Description  :
+ * @LastEditTime : 2025-12-19 11:28:49
+ * @Description  : 
  */
-#include <curses.h>
+ 
+#include <stdbool.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -86,10 +87,6 @@ static void handle_timeout_check(serial_manager_t *manager);
 static void *event_loop_thread(void *arg);
 static void handle_complete_packet(serial_manager_t *manager,
                                    const uint8_t *packet, size_t len);
-// int serial_manager_send_request(serial_manager_t *manager,
-//                                 const uint8_t *request_data, size_t request_len,
-//                                 response_callback_t callback, void *user_data,
-//                                 int timeout_ms);
 static uint8_t get_check(uint8_t *const send_buf, uint16_t buf_len);
 int serial_manager_start(serial_manager_t *manager);
 void serial_manager_destroy(serial_manager_t *manager);
@@ -753,11 +750,11 @@ serial_manager_handle init_sysInterface_com(void)
     // 创建串口管理器
     serial_manager_t *manager = serial_manager_create(COM_NAME, COM_BAUDRATE);
 
-  CREATE_SERIAL:
+  // CREATE_SERIAL:
     if (!manager) {
       fprintf(stderr, "Failed to create serial manager, retry\n");
-      manager = serial_manager_create(COM_NAME_BAK, COM_BAUDRATE);
-      goto CREATE_SERIAL;
+      // manager = serial_manager_create(COM_NAME_BAK, COM_BAUDRATE);
+      // goto CREATE_SERIAL;
       
       return NULL;
     }
@@ -768,30 +765,6 @@ serial_manager_handle init_sysInterface_com(void)
       serial_manager_destroy(manager);
       return NULL;
     }
-
-#if 0
-    // 准备请求数据
-    uint8_t request_data[] = {0x01, 0x02, 0x03, 0x04};
-
-    // 发送异步请求
-    int seq_id = serial_manager_send_request(
-        manager, request_data, sizeof(request_data), response_callback,
-        NULL,  // user_data
-        5000); // 5秒超时
-
-    if (seq_id < 0) {
-      fprintf(stderr, "Failed to send request\n");
-    } else {
-      printf("Request sent with sequence ID: %d\n", seq_id);
-    }
-
-    // 主线程可以继续做其他工作
-    sleep(10);
-
-    // 清理
-    serial_manager_stop(manager);
-    serial_manager_destroy(manager);
-#endif
 
     return manager;
 }
@@ -808,43 +781,3 @@ static uint8_t get_check(uint8_t *const send_buf, uint16_t buf_len) {
 
   return chk;
 }
-
-// int main() {
-//   // 创建串口管理器
-//   serial_manager_t *manager = serial_manager_create(COM_NAME, 115200);
-//   if (!manager) {
-//     fprintf(stderr, "Failed to create serial manager\n");
-//     return 1;
-//   }
-
-//   // 启动管理器
-//   if (serial_manager_start(manager) < 0) {
-//     fprintf(stderr, "Failed to start serial manager\n");
-//     serial_manager_destroy(manager);
-//     return 1;
-//   }
-
-//   // 准备请求数据
-//   uint8_t request_data[] = {0x01, 0x02, 0x03, 0x04};
-
-//   // 发送异步请求
-//   int seq_id = serial_manager_send_request(
-//       manager, request_data, sizeof(request_data), response_callback,
-//       NULL,  // user_data
-//       5000); // 5秒超时
-
-//   if (seq_id < 0) {
-//     fprintf(stderr, "Failed to send request\n");
-//   } else {
-//     printf("Request sent with sequence ID: %d\n", seq_id);
-//   }
-
-//   // 主线程可以继续做其他工作
-//   sleep(10);
-
-//   // 清理
-//   serial_manager_stop(manager);
-//   serial_manager_destroy(manager);
-
-//   return 0;
-// }
