@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:45
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-12-19 18:28:40
+ * @LastEditTime : 2025-12-25 15:10:25
  * @Description  : 
  */
 #include <fcntl.h>
@@ -303,14 +303,14 @@ static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len)
         strncpy(temp_name,(char*)(&(data[p])) , sensor_enty.name_len);
         p += sensor_enty.name_len;
 
-        sprintf(temp_print_buf, "%d\t%s\t%lf %c\n", sensor_enty.sensor_id, temp_name, data_conversion(sensor_enty.is_data_signed, sensor_enty.formula_rawData, sensor_enty.formula_M, sensor_enty.formula_K),
+        sprintf(temp_print_buf, "%d\t%-15s\t%lf %c\n", sensor_enty.sensor_id, temp_name, data_conversion(sensor_enty.is_data_signed, sensor_enty.formula_rawData, sensor_enty.formula_M, sensor_enty.formula_K),
             UNIT_SYMBOL(sensor_enty.unit_code));
         printf("%s", temp_print_buf);
         memset(temp_print_buf, 0, 128);
     }
 #if USE_TEMP_DRV
     if (addr == CARD_MAIN) {
-        printf("CPU Temperature: %llu C\n", get_cpu_temp());
+        printf("CPU Temperature: %ld C\n", get_cpu_temp());
     }
 #endif
     printf("\n");
