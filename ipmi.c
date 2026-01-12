@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:45
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2026-01-12 15:29:22
+ * @LastEditTime : 2026-01-12 18:07:29
  * @Description  : 
  */
 #include <fcntl.h>
@@ -59,9 +59,22 @@
 #define CARD_COM 0x84
 #define CARD_AD 0x88
 
+#define LOG_FILE_SUFFIX "_bmc_log.txt"
+
 #define UNIT_SYMBOL(unit_code)                                                 \
   ((BMC_SENSOR_C == unit_code) ? 'C'                                           \
                                : ((BMC_SENSOR_V == unit_code) ? 'V' : 'A'))
+
+#define PRINT_SAVE(is_saved, log_fd, format, ...)            \
+    do {                                                        \
+        printf(format, ##__VA_ARGS__);                         \
+        if (is_saved && (log_fd >=0)) {                        \
+            char temp_buf[256] = {0};                           \
+            int len = snprintf(temp_buf, sizeof(temp_buf), format, ##__VA_ARGS__); \
+            write(log_fd, temp_buf, len);                       \
+            fsync(log_fd);                                      \
+        }                                                       \
+    } while(0)
 
 static serial_manager_handle serial_manager;
 static volatile uint8_t cmd_running_flag = 0;
@@ -69,6 +82,7 @@ static uint8_t g_card_list[CARD_MAX_COUNT] = {0};
 static uint8_t g_card_count = 0;
 static char time_buf[80] = {0};
 static struct tm* tm_info;
+static int log_fd = -1;
 
 static double my_pow(double base, int exponent);
 static void refresh_time(void);
@@ -79,20 +93,21 @@ static void test_tx_handler(void);
 static void auto_test_handler(void);
 static void read_event_handler(void);
 static void event_data_handler(const uint8_t *data, size_t len);
-static void print_card_sensor_handler(uint8_t addr);
+static void print_card_sensor_handler(uint8_t addr, Sensor_user_date* user_data);
 static void version_handler(void);
 static void version_info_data_handler(const uint8_t *data, size_t len);
 static void sig_handler(int sig);
 static void get_card_list(void);
 static void card_list_data_handler(const uint8_t *data, size_t len);
 static double data_conversion(uint8_t is_sig, uint16_t raw_data, short M, short K2);
-static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len);
+static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len, uint8_t is_saved, int log_fd);
 static uint8_t get_card_name(uint8_t addr, char *const name);
 static IPMI_STATUS ipmi_sys_request(uint8_t code, uint32_t data_len,
                                     const uint8_t *data, void * user_data);
 int main(int argc, char* arg[])
 {
     int option = 0;
+    Sensor_user_date user_data;
 
     serial_manager = init_sysInterface_com();
     if (serial_manager == NULL) {
@@ -117,7 +132,9 @@ int main(int argc, char* arg[])
             printf("Your option: %d\n", option);
             
             if (option > 0 && option <= g_card_count) {
-                print_card_sensor_handler(g_card_list[option-1]);
+                user_data.t_addr = g_card_list[option-1];
+                user_data.is_saved = 0;
+                print_card_sensor_handler(g_card_list[option-1], &user_data);
             } else {
                 switch (option) {
                     case OPTION_TEST:
@@ -197,8 +214,7 @@ void response_callback(const uint8_t *data, size_t len, int timeout,
                 break;
             case SYS_CMD_DEVICE_SENSOR:
                 DEBUG_PRINTF("Get Sensor Info\n");
-                sensor_data_handler(*((uint8_t*)user_data), &(data[SYS_MSG_DATA_OFFSET]), msg_len);
-                free(user_data);
+                sensor_data_handler(((Sensor_user_date*)user_data)->t_addr, &(data[SYS_MSG_DATA_OFFSET]), msg_len, ((Sensor_user_date*)user_data)->is_saved, ((Sensor_user_date*)user_data)->log_fd);
                 break;
             case SYS_CMD_MCU_VERSION:
                 DEBUG_PRINTF("BMC/IPMC Version Info\n");
@@ -230,13 +246,58 @@ static void test_tx_handler(void)
 static void auto_test_handler(void)
 {
     uint8_t i = 0;
+    // Sensor_user_date* user_data = NULL;
+    Sensor_user_date user_data;
+    uint16_t interval = 5;
+    char default_name[11] = {0};
+    char log_file_name[64] = {0};
+
+    /* 默认文件名为当前日期 */
+    refresh_time();
+    memcpy(default_name, time_buf, 10);
+
+    printf("Input test interval(default:5s): \n");
+    interval = get_input(10);
+    if (interval == 0)
+        interval = 5;
+
+    printf("Save Log File? (1:Yes, 0:No): \n");
+    user_data.is_saved = get_input(10);
+    if (user_data.is_saved) {
+        printf("Input Log File Name(default: %s): \n", default_name);
+        
+        if (fgets(log_file_name, sizeof(log_file_name), stdin) == NULL) {
+            /* EOF 或错误，直接用默认 */
+            strcpy(log_file_name, default_name);
+        } else {
+            /* 去掉末尾换行符 */
+            log_file_name[strcspn(log_file_name, "\r\n")] = '\0';
+
+            /* 空行 -> 用默认 */
+            if (log_file_name[0] == '\0')
+                strcpy(log_file_name, default_name);
+        }
+
+        strcat(log_file_name, LOG_FILE_SUFFIX);
+
+        user_data.log_fd = open(log_file_name, O_CREAT|O_WRONLY|O_TRUNC, 0644);
+        log_fd = user_data.log_fd;
+        if (user_data.log_fd < 0) {
+            printf("open/create log file failed\n");
+            user_data.is_saved = 0;
+        } else {
+            printf("Log File: %s\n", log_file_name);
+        }
+    }
 
     while(1) {
         for (i = 0; i < g_card_count; i++)
         {
-            print_card_sensor_handler(g_card_list[i]);
-            sleep(2);
+            user_data.t_addr = g_card_list[i];
+            print_card_sensor_handler(g_card_list[i], &user_data);
+            sleep(1);
         }
+        sleep(interval);
     }
 }
 
@@ -244,6 +305,7 @@ static void exit_handler(void)
 {
     printf("Exit\n");
     sysInterface_com_close(serial_manager);
+    close(log_fd);
 }
 
 static void get_card_list(void)
@@ -270,23 +332,19 @@ static void card_list_data_handler(const uint8_t *data, size_t len)
     }
 }
 
-static void print_card_sensor_handler(uint8_t addr)
+static void print_card_sensor_handler(uint8_t addr, Sensor_user_date* user_data)
 {
     char temp_card_name[32] = {0};
-    uint8_t *t_addr = NULL;
     
     cmd_running_flag = 1;
 
-    t_addr = malloc(sizeof(uint8_t));
-    
-    *t_addr = addr;
     get_card_name(addr, temp_card_name);
     DEBUG_PRINTF("Print %s Sensor Info\n", temp_card_name);
 
-    ipmi_sys_request(SYS_CMD_DEVICE_SENSOR, 1, &addr, t_addr);
+    ipmi_sys_request(SYS_CMD_DEVICE_SENSOR, 1, &addr, user_data);
 }
 
-static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len)
+static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t len, uint8_t is_saved, int log_fd)
 {
     static char temp_print_buf[128] = {0};
     static char temp_name[32] = {0};
@@ -301,6 +359,9 @@ static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len)
     sensor_count = data[0];
     sprintf(temp_print_buf, "\n%s | %d Sensors | %s\n", temp_name, sensor_count, time_buf);
     printf("%s", temp_print_buf);
+    if (is_saved && (log_fd >=0)) {
+        write(log_fd, temp_print_buf, strlen(temp_print_buf));
+    }
     memset(temp_print_buf, 0, 128);
 
     p += 1;
@@ -313,15 +374,16 @@ static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len)
 
         sprintf(temp_print_buf, "%d\t%-15s\t%lf %c\n", sensor_enty.sensor_id, temp_name, data_conversion(sensor_enty.is_data_signed, sensor_enty.formula_rawData, sensor_enty.formula_M, sensor_enty.formula_K),
             UNIT_SYMBOL(sensor_enty.unit_code));
-        printf("%s", temp_print_buf);
+        PRINT_SAVE(is_saved, log_fd, "%s", temp_print_buf);
+
         memset(temp_print_buf, 0, 128);
     }
     if (addr == CARD_MAIN) {
 #if USE_CPU_TEMP
-        printf("CPU Temperature: %ld C\n", get_cpu_temp());
-        printf("X100 Temperature: %lf C\n", get_fx_temp());
+    PRINT_SAVE(is_saved, log_fd, "CPU Temperature: %ld C\n", get_cpu_temp());
+    PRINT_SAVE(is_saved, log_fd, "X100 Temperature: %lf C\n", get_fx_temp());
 #if USE_PCI_TEMP
-        printf("Main FPGA Temperature: %lf C\n", get_pci_board_temp(0));
+        PRINT_SAVE(is_saved, log_fd, "Main FPGA Temperature: %lf C\n", get_pci_board_temp(0));
 #endif // USE_PCI_TEMP
 
 #endif // USE_CPU_TEMP
@@ -329,13 +391,13 @@ static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len)
 
     if (addr == CARD_COM) {
 #if USE_PCI_TEMP
-        printf("COM FPGA Temperature: %lf C\n", get_pci_board_temp(1));
+        PRINT_SAVE(is_saved, log_fd, "COM FPGA Temperature: %lf C\n", get_pci_board_temp(1));
 #endif // USE_PCI_TEMP
     }
 
     if (addr == CARD_AD) {
 #if USE_PCI_TEMP
-        printf("AD_DA FPGA Temperature: %lf C\n", get_pci_board_temp(2));
+        PRINT_SAVE(is_saved, log_fd, "AD_DA FPGA Temperature: %lf C\n", get_pci_board_temp(2));
 #endif // USE_PCI_TEMP
     }
     printf("\n");

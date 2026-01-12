@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:49
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-12-19 11:29:05
+ * @LastEditTime : 2026-01-12 16:07:22
  * @Description  : 
  */
 
@@ -94,5 +94,11 @@ typedef struct {
   uint8_t name_len;
   char sensor_name[SENSOR_NAME_MAX_LEN];
 } BmcEvent_t;
+
+typedef struct {
+  uint8_t t_addr;
+  uint8_t is_saved;
+  int log_fd;
+} Sensor_user_date;
 
 #endif // !__IPMI_H
