@@ -31,9 +31,5 @@ long get_cpu_temp()
     /* temp_raw / 1000 = 温度整数部分 */
     /* temp_raw % 1000 = 温度小数部分 */
 
-    printf("[INFO] temp_low: 0x%08x\n", temp_low);
-    printf("[INFO] temp_high: 0x%08x\n", temp_high);
-    printf("[INFO] temp_raw: 0x%016x\n", temp_raw);
-
     return (temp_raw / 1000);
 }

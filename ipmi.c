@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:45
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-12-25 15:10:25
+ * @LastEditTime : 2026-01-12 15:29:22
  * @Description  : 
  */
 #include <fcntl.h>
@@ -21,8 +21,16 @@
 #include "ipmi.h"
 #include "com.h"
 
-#if USE_TEMP_DRV
+#if USE_CPU_TEMP
     #include "tempDrv.h"
+#endif
+
+#if USE_X100_TEMP
+    #include "fxTempDrv.h"
+#endif
+
+#if USE_PCI_TEMP
+    #include "pciTempDrv.h"
 #endif
 
 /*
@@ -308,11 +316,28 @@ static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t  len)
         printf("%s", temp_print_buf);
         memset(temp_print_buf, 0, 128);
     }
-#if USE_TEMP_DRV
     if (addr == CARD_MAIN) {
+#if USE_CPU_TEMP
         printf("CPU Temperature: %ld C\n", get_cpu_temp());
+        printf("X100 Temperature: %lf C\n", get_fx_temp());
+#if USE_PCI_TEMP
+        printf("Main FPGA Temperature: %lf C\n", get_pci_board_temp(0));
+#endif // USE_PCI_TEMP
+
+#endif // USE_CPU_TEMP
     }
-#endif
+
+    if (addr == CARD_COM) {
+#if USE_PCI_TEMP
+        printf("COM FPGA Temperature: %lf C\n", get_pci_board_temp(1));
+#endif // USE_PCI_TEMP
+    }
+
+    if (addr == CARD_AD) {
+#if USE_PCI_TEMP
+        printf("AD_DA FPGA Temperature: %lf C\n", get_pci_board_temp(2));
+#endif // USE_PCI_TEMP
+    }
     printf("\n");
 }
 
