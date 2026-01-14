@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:45
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2026-01-12 18:07:29
+ * @LastEditTime : 2026-01-14 11:32:12
  * @Description  : 
  */
 #include <fcntl.h>
@@ -43,11 +43,14 @@
     | Msg Type(1 Byte)        | Msg Code(1 Byte) | Msg Length(2 Byte) | Response Body(251 Byte Max) | Checksum(1 Byte) |
 */
 
-#define MAIN_VERSION    0
-#define SUB_VERSION     1
-#define FIX_VERSION     0
+// TODO: 把核心功能分离出来，暴露接口，适配这个形式的调用，为后续拓展平台预留空间
+// TODO: 把请求响应做成阻塞的
+// TODO：获取传感器数据，将获取数据和打印分离，将数据做成键值对的形式方便处理
 
-#define SYS_COM "/dev/ttyS3"
+#define MAIN_VERSION    1
+#define SUB_VERSION     1
+#define FIX_VERSION     2
+
 #define OPTION_TEST 55
 #define OPTION_READ_EVENT   90
 #define OPTION_AUTO_TEST    91
@@ -95,7 +98,7 @@ static void read_event_handler(void);
 static void event_data_handler(const uint8_t *data, size_t len);
 static void print_card_sensor_handler(uint8_t addr, Sensor_user_date* user_data);
 static void version_handler(void);
-static void version_info_data_handler(const uint8_t *data, size_t len);
+static void version_info_data_handler(const uint8_t *data, size_t len, uint8_t* p_dev_addr);
 static void sig_handler(int sig);
 static void get_card_list(void);
 static void card_list_data_handler(const uint8_t *data, size_t len);
@@ -154,7 +157,6 @@ int main(int argc, char* arg[])
                         get_card_list();
                         break;
                     case OPTION_VERSION:
-                        cmd_running_flag = 1;
                         version_handler();
                         break;
                     case OPTION_EXTI:
@@ -218,7 +220,7 @@ void response_callback(const uint8_t *data, size_t len, int timeout,
                 break;
             case SYS_CMD_MCU_VERSION:
                 DEBUG_PRINTF("BMC/IPMC Version Info\n");
-                version_info_data_handler(&(data[SYS_MSG_DATA_OFFSET]), msg_len);
+                version_info_data_handler(&(data[SYS_MSG_DATA_OFFSET]), msg_len, user_data);
                 break;
             default:
                 DEBUG_PRINTF("Unkonw CMD: %#02x\n", data[SYS_MSG_DATA_OFFSET]);
@@ -382,11 +384,10 @@ static void sensor_data_handler(uint8_t addr, const uint8_t *data, size_t len, u
 #if USE_CPU_TEMP
     PRINT_SAVE(is_saved, log_fd, "CPU Temperature: %ld C\n", get_cpu_temp());
     PRINT_SAVE(is_saved, log_fd, "X100 Temperature: %lf C\n", get_fx_temp());
-#if USE_PCI_TEMP
-        PRINT_SAVE(is_saved, log_fd, "Main FPGA Temperature: %lf C\n", get_pci_board_temp(0));
-#endif // USE_PCI_TEMP
-
 #endif // USE_CPU_TEMP
+#if USE_PCI_TEMP
+    PRINT_SAVE(is_saved, log_fd, "Main FPGA Temperature: %lf C\n", get_pci_board_temp(0));
+#endif // USE_PCI_TEMP
     }
 
     if (addr == CARD_COM) {
@@ -438,31 +439,36 @@ static void event_data_handler(const uint8_t *data, size_t len)
 
 static void version_handler(void)
 {
-    uint8_t s_card_count = g_card_count;
+    uint8_t s_card_idx = 0;
     uint8_t target_card_addr = 0;
-    bool is_response = false;
+    uint8_t* card_addr = NULL;
 
     printf("Version %d.%d.%d\n", MAIN_VERSION, SUB_VERSION, FIX_VERSION);
     printf("StoneBeast, Built on %s %s\n", __DATE__, __TIME__);
-    printf("date size: %zu\n", strlen(__DATE__)+strlen(__TIME__));
+    DEBUG_PRINTF("date size: %zu\n", strlen(__DATE__)+strlen(__TIME__));
 
-    while (s_card_count != 0) {
-        target_card_addr = g_card_list[g_card_count-1];
-        ipmi_sys_request(SYS_CMD_MCU_VERSION, 1, &target_card_addr, &is_response);
-        s_card_count--;
+    while (s_card_idx != g_card_count) {
+        cmd_running_flag = 1;
+        card_addr = malloc(sizeof(uint8_t));
+        target_card_addr = g_card_list[s_card_idx];
+        *card_addr = target_card_addr;
+        ipmi_sys_request(SYS_CMD_MCU_VERSION, 1, &target_card_addr, card_addr);
+        s_card_idx++;
+        usleep(10*1000);
     }
+    sleep(1);
 
+    cmd_running_flag = 0;
 }
 
-static void version_info_data_handler(const uint8_t *data, size_t len)
+static void version_info_data_handler(const uint8_t *data, size_t len, uint8_t* p_dev_addr)
 {
-    /* 
-        |ver info str len(2Byte)|ver info str(nByte)|
-    */
-    // uint8_t mcu_count = 0;
-    // mcu_count = data[0];
-    
-    printf("%s\n", (char*)(data));
+    char card_name[32] = {0};
+    get_card_name(*p_dev_addr, card_name);
+    if (p_dev_addr)
+        free(p_dev_addr);
+
+    printf("%s MCU Software Version: %d.%d.%d Built on %s\n", card_name, data[0], data[1], data[2], &(data[3]));
 }
 
 static uint8_t get_card_name(uint8_t addr, char *const name)

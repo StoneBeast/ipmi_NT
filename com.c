@@ -3,7 +3,7 @@
  * @Date         : 2025-10-13 15:07:02
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2025-12-19 11:28:49
+ * @LastEditTime : 2026-01-14 11:29:55
  * @Description  : 
  */
  
@@ -21,6 +21,7 @@
 #include <unistd.h>
 #include "com.h"
 #include "ipmi.h"
+#include <sys/random.h>
 
 // 待处理请求结构
 typedef struct pending_request {
@@ -306,10 +307,9 @@ static int add_pending_request(serial_manager_t *manager,
   memcpy(new_request->request_data, request_data, request_len);
   new_request->request_len = request_len;
 
-  srandom(time(NULL));
-
   // 设置请求属性
-  new_request->sequence_id = (random()%0x10000);
+  if (getrandom(&(new_request->sequence_id), SYS_PKG_SEQUENCE_ID_LENGTH, 0) != SYS_PKG_SEQUENCE_ID_LENGTH)
+    return -1;
   DEBUG_PRINTF("create sequence_id: %d\n", new_request->sequence_id);
   new_request->callback = callback;
   new_request->user_data = user_data;
