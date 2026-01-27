@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:49
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2026-01-12 16:07:22
+ * @LastEditTime : 2026-01-27 11:02:30
  * @Description  : 
  */
 
@@ -68,18 +68,6 @@ typedef struct BmcSensor_s {
   uint8_t name_len;
 } BmcSensor_t;
 
-// typedef struct {
-//   uint8_t addr;
-//   uint8_t sensor_no;
-//   uint8_t is_data_signed;
-//   short formula_min;
-//   short formula_max;
-//   short formula_rawData;
-//   short formula_M;
-//   short formula_K;
-//   uint8_t unit_code;
-//   uint8_t name_len;
-// } BmcEvent_t;
 typedef struct {
   uint8_t ipmc_addr;
   uint8_t sensor_no;
@@ -99,6 +87,6 @@ typedef struct {
   uint8_t t_addr;
   uint8_t is_saved;
   int log_fd;
-} Sensor_user_date;
+} Sensor_user_data;
 
 #endif // !__IPMI_H

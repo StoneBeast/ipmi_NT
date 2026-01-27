@@ -3,7 +3,7 @@
  * @Date         : 2025-09-17 16:13:45
  * @Encoding     : UTF-8
  * @LastEditors  : stoneBeast
- * @LastEditTime : 2026-01-14 11:32:12
+ * @LastEditTime : 2026-01-27 11:02:43
  * @Description  : 
  */
 #include <fcntl.h>
@@ -96,7 +96,7 @@ static void test_tx_handler(void);
 static void auto_test_handler(void);
 static void read_event_handler(void);
 static void event_data_handler(const uint8_t *data, size_t len);
-static void print_card_sensor_handler(uint8_t addr, Sensor_user_date* user_data);
+static void print_card_sensor_handler(uint8_t addr, Sensor_user_data* user_data);
 static void version_handler(void);
 static void version_info_data_handler(const uint8_t *data, size_t len, uint8_t* p_dev_addr);
 static void sig_handler(int sig);
@@ -110,7 +110,7 @@ static IPMI_STATUS ipmi_sys_request(uint8_t code, uint32_t data_len,
 int main(int argc, char* arg[])
 {
     int option = 0;
-    Sensor_user_date user_data;
+    Sensor_user_data user_data;
 
     serial_manager = init_sysInterface_com();
     if (serial_manager == NULL) {
@@ -216,7 +216,7 @@ void response_callback(const uint8_t *data, size_t len, int timeout,
                 break;
             case SYS_CMD_DEVICE_SENSOR:
                 DEBUG_PRINTF("Get Sensor Info\n");
-                sensor_data_handler(((Sensor_user_date*)user_data)->t_addr, &(data[SYS_MSG_DATA_OFFSET]), msg_len, ((Sensor_user_date*)user_data)->is_saved, ((Sensor_user_date*)user_data)->log_fd);
+                sensor_data_handler(((Sensor_user_data*)user_data)->t_addr, &(data[SYS_MSG_DATA_OFFSET]), msg_len, ((Sensor_user_data*)user_data)->is_saved, ((Sensor_user_data*)user_data)->log_fd);
                 break;
             case SYS_CMD_MCU_VERSION:
                 DEBUG_PRINTF("BMC/IPMC Version Info\n");
@@ -248,8 +248,8 @@ static void test_tx_handler(void)
 static void auto_test_handler(void)
 {
     uint8_t i = 0;
-    // Sensor_user_date* user_data = NULL;
-    Sensor_user_date user_data;
+    // Sensor_user_data* user_data = NULL;
+    Sensor_user_data user_data;
     uint16_t interval = 5;
     char default_name[11] = {0};
     char log_file_name[64] = {0};
@@ -334,7 +334,7 @@ static void card_list_data_handler(const uint8_t *data, size_t len)
     }
 }
 
-static void print_card_sensor_handler(uint8_t addr, Sensor_user_date* user_data)
+static void print_card_sensor_handler(uint8_t addr, Sensor_user_data* user_data)
 {
     char temp_card_name[32] = {0};
     
