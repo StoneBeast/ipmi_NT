@@ -21,7 +21,6 @@
 #include <unistd.h>
 #include "com.h"
 #include "ipmi.h"
-#include <sys/random.h>
 
 // 待处理请求结构
 typedef struct pending_request {
@@ -308,8 +307,7 @@ static int add_pending_request(serial_manager_t *manager,
   new_request->request_len = request_len;
 
   // 设置请求属性
-  if (getrandom(&(new_request->sequence_id), SYS_PKG_SEQUENCE_ID_LENGTH, 0) != SYS_PKG_SEQUENCE_ID_LENGTH)
-    return -1;
+  new_request->sequence_id = (random()%0x10000);
   DEBUG_PRINTF("create sequence_id: %d\n", new_request->sequence_id);
   new_request->callback = callback;
   new_request->user_data = user_data;
@@ -669,6 +667,9 @@ int serial_manager_send_request(serial_manager_handle handle,
 int serial_manager_start(serial_manager_t *manager) {
   if (!manager)
     return -1;
+
+  // 设置随机数种子
+  srandom(time(NULL));
 
   // 初始化epoll
   if (serial_manager_init_epoll(manager) < 0) {

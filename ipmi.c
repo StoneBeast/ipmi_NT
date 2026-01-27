@@ -49,7 +49,7 @@
 
 #define MAIN_VERSION    1
 #define SUB_VERSION     1
-#define FIX_VERSION     2
+#define FIX_VERSION     3
 
 #define OPTION_TEST 55
 #define OPTION_READ_EVENT   90
