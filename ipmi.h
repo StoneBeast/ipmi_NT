@@ -55,7 +55,8 @@
 
 typedef enum { 
     IPMI_OK = 0,
-    IPMI_COM_ERR = -1,
+    IPMI_ERR = -1,
+    IPMI_COM_ERR = -2,
 } IPMI_STATUS;
 
 typedef struct BmcSensor_s {
