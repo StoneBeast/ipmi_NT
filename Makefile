@@ -4,7 +4,7 @@ EXE      = ipmi
 
 # ---------- 1. 用户可覆盖的开关 ----------
 DEBUG_ENABLE ?= 0
-COM_NAME     ?= /dev/ttyFTX0
+COM_NAME     ?= /dev/ttyAMA3
 USE_CPU_TEMP ?= 1
 USE_X100_TEMP ?= 1
 USE_PCI_TEMP ?= 1
